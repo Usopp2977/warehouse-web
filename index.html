@@ -362,9 +362,9 @@ async function pickCsv(f){
     const rows=parseCsv(await readText(f));if(rows.length<2&&!(rows.length&&!/料號|pn/i.test(rows[0][0])))throw 0;
     const h=rows[0].map(x=>x.trim()),find=(...n)=>h.findIndex(x=>n.some(k=>x.toLowerCase().includes(k)));
     const hasHead=find('料號','pn','part')>=0;
-    const ix=hasHead?{pn:find('料號','pn','part'),name:find('品名','名稱','name'),sup:find('廠商','supplier','vendor'),type:find('類別','type'),note:find('敘述','說明','備註','note'),loc:find('櫃位','儲位','loc')}:{pn:0,name:1,sup:2,type:3,note:4,loc:5};
+    const ix=hasHead?{pn:find('料號','pn','part'),name:find('品名','名稱','name'),sup:find('廠商','supplier','vendor'),type:find('類別','type'),note:find('敘述','說明','備註','note'),loc:find('櫃位','儲位','loc'),spec:find('規格','spec')}:{pn:0,name:1,sup:2,type:3,note:4,loc:5,spec:6};
     const have=new Set(S.items.map(i=>i.pn)),seen=new Set(),list=[];
-    rows.slice(hasHead?1:0).forEach(r=>{const g=k=>ix[k]>=0?String(r[ix[k]]||'').trim():'';const pn=norm(g('pn'));if(!pn||seen.has(pn))return;seen.add(pn);list.push({pn,name:g('name'),supplier:g('sup'),type:TYPES.includes(g('type'))?g('type'):'原物料',note:g('note'),defLoc:norm(g('loc'))})});
+    rows.slice(hasHead?1:0).forEach(r=>{const g=k=>ix[k]>=0?String(r[ix[k]]||'').trim():'';const pn=norm(g('pn'));if(!pn||seen.has(pn))return;seen.add(pn);list.push({pn,name:g('name'),supplier:g('sup'),type:TYPES.includes(g('type'))?g('type'):'原物料',note:g('note'),spec:g('spec'),defLoc:norm(g('loc'))})});
     if(!list.length)throw 0;
     PENDING={kind:'csv',list};S.dataPending={kind:'csv',name:f.name,rows:list.length,fresh:list.filter(x=>!have.has(x.pn)).length};S.dataMsg=null;
   }catch{S.dataMsg={t:'bad',m:'讀不到料號。請確認第一列是標題、有「料號」欄，並存成 UTF-8 的 CSV。'};S.dataPending=null;PENDING=null}
@@ -609,14 +609,9 @@ const stamp=()=>{const d=new Date();return `${d.getMonth()+1}/${d.getDate()} ${h
 /* location path: 平面圖名稱-櫃位-位置 */
 function pathOf(code){
   if(!code)return '';
-  for(const p of topPlans()){
-    for(const sh of p.shapes){
-      if(sh.type!=='loc'||!sh.loc)continue;
-      if(sh.loc===code)return [p.name,code].filter(Boolean).join('-');
-      const c=cabOfShape(sh);
-      if(c&&c.shapes.some(y=>y.type==='loc'&&y.loc===code)){const cell=code.startsWith(sh.loc+'-')?code.slice(sh.loc.length+1):code;return [p.name,sh.loc,cell].filter(Boolean).join('-')}
-    }
-  }
+  const rel=(l,par)=>par&&l.startsWith(par+'-')?l.slice(par.length+1):l;
+  const walk=(pl,par,trail,d)=>{for(const sh of pl.shapes){if(sh.type!=='loc'||!sh.loc)continue;const t=[...trail,rel(sh.loc,par)];if(sh.loc===code)return t;const c=d<6?cabOfShape(sh):null;if(c){const r=walk(c,sh.loc,t,d+1);if(r)return r}}return null};
+  for(const p of topPlans()){const r=walk(p,'',[p.name],0);if(r)return r.filter(Boolean).join('-')}
   return code;
 }
 const pathHtml=code=>{const p=pathOf(code);return p&&p!==code?`<span class="small muted" style="overflow-wrap:anywhere;white-space:normal">${esc(p)}</span>`:''};
@@ -673,10 +668,10 @@ const GUIDE=[
  {t:'平面圖',tab:'master',seg:'plan',go:'前往平面圖',
   b:['到「主檔 → 平面圖」，可以上傳現有圖（拍照或 CAD 圖片），Claude 轉成草稿','也可以手動畫：儲位、區域、文字；加背景圖後照著描','每個儲位圖形填儲位名稱，可以用中文','平面圖平常是鎖定的，按「✎ 編輯」才能修改，改完按「完成編輯」再鎖回去，避免誤動','查找時按「平面圖」，所在儲位會用橘色標出，點一下看裡面放什麼'],
   note:'上傳辨識的結果是草稿，請對照背景圖調整。'},
- {t:'櫃格圖：編輯櫃子裡的格子',tab:'master',seg:'plan',go:'前往平面圖',
+ {t:'櫃位圖：編輯櫃子裡的格子',tab:'master',seg:'plan',go:'前往平面圖',
   vis:`<div class="mock"><div class="row"><span class="loc">A櫃 ▦</span><span class="grow small muted">點進去 →</span></div><div class="row"><span class="loc">A櫃-1-1</span><span class="loc">A櫃-1-2</span><span class="loc">A櫃-1-3</span></div><div class="row"><span class="loc">A櫃-2-1</span><span class="loc">A櫃-2-2</span><span class="loc">A櫃-2-3</span></div></div>`,
-  b:['在平面圖選一個儲位，取好名稱（例如 A櫃），按「編輯櫃格」，或對已選取的儲位再點一下','進入另一張圖後，輸入列數、欄數，按「排出格子」自動排好','格子可以拖曳、調整大小、改名；按「全部建立到主檔」一次建立儲位','有櫃格的儲位會顯示 ▦；查找時先標出櫃子，點進去看零件在哪一格'],
-  note:'刪除櫃子儲位或整張平面圖，會連同它的櫃格圖一起刪除。'},
+  b:['在平面圖選一個儲位，取好名稱（例如 A櫃），按「編輯櫃位」，或對已選取的儲位再點一下','進入另一張圖後，輸入列數、欄數，按「排出格子」自動排好','格子可以拖曳、調整大小、改名；按「全部建立到主檔」一次建立儲位','有櫃位的儲位會顯示 ▦；查找時先標出櫃子，點進去看零件在哪一格'],
+  note:'櫃位裡的格子（例如「上層」）還能再點進去，編輯它內部的格位，最多再往下三層。刪除上一層，會連同下面各層的圖一起刪除。'},
  {t:'第一次建置',tab:'master',seg:'items',go:'前往主檔',
   b:['主檔建料號：可一次貼多筆，也能附照片、廠商和敘述','建立儲位名稱（中文或代碼都可以）','到「盤點」輸入每個儲位的實際數量','在「盤點」頁下方確認重複和缺漏，再按「核准並建立期初庫存」','建立完成後，之後每天用查找和核對就好'],
   note:'範例資料可以在查找頁按「清除範例資料」。'},
@@ -748,7 +743,7 @@ V.find=()=>{
   const t0=toks[0]||'';
   const sups=[...new Set(S.items.map(i=>i.supplier).filter(Boolean))];
   const supHit=sups.filter(x=>m(squash(x))).slice(0,3);
-  const hayA=pn=>{const i=itemBy.get(pn)||{};return squash(pn+' '+(i.name||'')+' '+(i.owner||'')+' '+(i.note||''))};
+  const hayA=pn=>{const i=itemBy.get(pn)||{};return squash(pn+' '+(i.name||'')+' '+(i.owner||'')+' '+(i.spec||'')+' '+(i.note||''))};
   const okPart=pn=>m(hayA(pn))||(!supHit.length&&m(squash(hayA(pn)+' '+((itemBy.get(pn)||{}).supplier||''))));
   let parts=[...new Set([...byPn.keys(),...S.items.map(i=>i.pn)])].filter(pn=>okPart(pn));
   parts.sort((a,b)=>(squash(b).startsWith(t0)-squash(a).startsWith(t0))||a.localeCompare(b));
@@ -772,7 +767,7 @@ V.find=()=>{
     const tot=rows.reduce((a,x)=>a+(+x.qty||0),0),it=itemBy.get(pn);
     const meta=[it&&it.defLoc?'預設櫃位：'+esc(pathOf(it.defLoc)||it.defLoc):'',it&&it.supplier?'廠商：'+esc(it.supplier):'',it&&it.owner?'委託：'+esc(it.owner):'',it&&it.storedAt?ymd(it.storedAt)+' 收存':'',it&&Array.isArray(it.bom)&&it.bom.length?'配方：'+it.bom.map(b=>esc(b.pn)+'×'+b.qty).join('、'):''].filter(Boolean).join('・');
     return `<section class="card"><div class="stockhead" style="align-items:center">${thumb(pn,it)}<div class="grow"><div class="pn">${esc(pn)}</div><div class="small muted">${esc(it?.name||'（不在主檔）')}</div>${meta?`<div class="meta1">${meta}</div>`:''}</div><div class="tot">${fmt(tot)}${lowPill(it,tot)}</div></div>
-      ${it&&it.note?`<div class="note" style="margin-top:6px">${esc(it.note)}</div>`:''}
+      ${it&&it.spec?`<div class="small" style="margin-top:6px"><span class="pill mute">規格</span> ${esc(it.spec)}</div>`:''}${it&&it.note?`<div class="note" style="margin-top:6px">${esc(it.note)}</div>`:''}
       ${rows.length?`<div style="margin-top:8px">${rows.map(x=>stockRow(x,itemBy,'pn')).join('')}</div>`:`<p class="small muted" style="margin-top:8px">目前沒有庫存。${it&&it.defLoc?'預設放在 '+esc(pathOf(it.defLoc)||it.defLoc)+'。':''}</p>`}
       <div class="row" style="margin-top:10px"><button class="btn sm primary" data-act="reply" data-pn="${esc(pn)}">回覆主管</button>${rows.length&&S.plans.length?`<button class="btn sm" data-act="mapPart" data-pn="${esc(pn)}">平面圖</button>`:''}${rows.length?'':`<button class="btn sm" data-act="openMove" data-pn="${esc(pn)}" data-in="1">入庫</button>`}${it?`<button class="btn sm danger ${S.confirm==='i'+it.id?'armed':''}" data-act="delItem" data-id="${esc(it.id)}">${S.confirm==='i'+it.id?(rows.length?'確定淘汰，並清除庫存':'確定淘汰'):'淘汰移除'}</button>`:''}</div></section>`;
   };
@@ -831,9 +826,10 @@ function itemRow(i){
     <label for="ei-min">低庫存提醒（總數低於幾個就提醒，0＝不提醒）</label><input id="ei-min" type="number" min="0" inputmode="numeric" data-k="eimin" value="${esc(S.form.eimin==null?'':S.form.eimin)}">
     <label for="ei-sup">進貨廠商</label><input id="ei-sup" type="text" data-k="eisup" list="dl-sup2" autocomplete="off" value="${esc(S.form.eisup)}">
     <label for="ei-loc">預設櫃位</label><input id="ei-loc" type="text" data-k="eiloc" list="dl-loc2" autocomplete="off" autocapitalize="characters" value="${esc(S.form.eiloc)}"><datalist id="dl-loc2">${S.locs.map(l=>`<option value="${esc(l.code)}">${esc(pathOf(l.code)||l.zone||'')}</option>`).join('')}</datalist>
+    <label for="ei-spec">規格（尺寸、材質、型號等，可直接點選常用的）</label><input id="ei-spec" type="text" data-k="eispec" list="dl-spec" autocomplete="off" value="${esc(S.form.eispec)}">${specChips('eispec')}
     <label for="ei-desc">敘述</label><textarea id="ei-desc" class="plain" data-k="eidesc">${esc(S.form.eidesc)}</textarea>
     <div class="row" style="margin-top:8px"><button class="btn primary grow" data-act="saveItem" data-id="${esc(i.id)}">儲存</button><button class="btn grow" data-act="cancelEdit">取消</button></div></div>`;
-  return `<div class="item" style="flex-wrap:wrap">${thumb(i.pn,i)}<div class="t"><span class="pn">${esc(i.pn)}</span><span class="small muted">${esc(i.name)}${i.supplier?'・'+esc(i.supplier):''}</span>${i.defLoc?`<span class="small">預設櫃位：<span class="loc">${esc(i.defLoc)}</span> ${pathHtml(i.defLoc)}</span>`:''}${i.note?`<span class="note">${esc(i.note)}</span>`:''}</div><span class="pill mute">${esc(i.type||'')}</span><button class="btn sm" data-act="editItem" data-id="${esc(i.id)}">編輯</button><button class="btn sm ${S.confirm==='i'+i.id?'armed':''}" data-act="delItem" data-id="${esc(i.id)}">${S.confirm==='i'+i.id?(S.stock.some(x=>x.pn===i.pn)?'確定，含庫存':'確定'):'淘汰移除'}</button></div>`;
+  return `<div class="item" style="flex-wrap:wrap">${thumb(i.pn,i)}<div class="t"><span class="pn">${esc(i.pn)}</span><span class="small muted">${esc(i.name)}${i.supplier?'・'+esc(i.supplier):''}</span>${i.defLoc?`<span class="small">預設櫃位：<span class="loc">${esc(i.defLoc)}</span> ${pathHtml(i.defLoc)}</span>`:''}${i.spec?`<span class="small">規格：${esc(i.spec)}</span>`:''}${i.note?`<span class="note">${esc(i.note)}</span>`:''}</div><span class="pill mute">${esc(i.type||'')}</span><button class="btn sm" data-act="editItem" data-id="${esc(i.id)}">編輯</button><button class="btn sm ${S.confirm==='i'+i.id?'armed':''}" data-act="delItem" data-id="${esc(i.id)}">${S.confirm==='i'+i.id?(S.stock.some(x=>x.pn===i.pn)?'確定，含庫存':'確定'):'淘汰移除'}</button></div>`;
 }
 
 /* ---------- floor plan ---------- */
@@ -843,9 +839,12 @@ const locsWithStock=()=>new Set(S.stock.map(x=>x.loc));
 function shapeFs(s,txt){const cjk=/[㐀-鿿＀-￯]/.test(txt),len=Math.max(1,[...txt].length);return Math.round(Math.max(9,Math.min(30,s.h*.45,s.w*.92/(len*(cjk?1.05:.6)))))}
 const topPlans=()=>S.plans.filter(p=>!p.isCab);
 const cabOfShape=sh=>sh&&sh.cab?S.plans.find(p=>p.id===sh.cab):null;
-const shHit=(sh,set)=>{if(!set||sh.type!=='loc')return false;if(sh.loc&&set.has(sh.loc))return true;const c=cabOfShape(sh);return !!c&&c.shapes.some(x=>x.type==='loc'&&x.loc&&set.has(x.loc))};
-const planHasLoc=(p,l)=>p.shapes.some(x=>x.type==='loc'&&(x.loc===l||(cabOfShape(x)||{shapes:[]}).shapes.some(y=>y.type==='loc'&&y.loc===l)));
-function planLocSet(p){const r=new Set();p.shapes.forEach(x=>{if(x.type!=='loc')return;if(x.loc)r.add(x.loc);const c=cabOfShape(x);if(c)c.shapes.forEach(y=>{if(y.type==='loc'&&y.loc)r.add(y.loc)})});return r}
+const cabDepth=pl=>{let d=0,p=pl;while(p&&p.isCab&&d<8){d++;p=S.plans.find(x=>x.id===p.parent)}return d};
+const cabLbl=pl=>cabDepth(pl)<=1?'櫃位':'格位';
+function descCabs(id,acc=[]){S.plans.filter(p=>p.isCab&&p.parent===id).forEach(k=>{if(!acc.includes(k.id)){acc.push(k.id);descCabs(k.id,acc)}});return acc}
+function planLocSet(p,d=0){const r=new Set();if(!p)return r;p.shapes.forEach(x=>{if(x.type!=='loc')return;if(x.loc)r.add(x.loc);const c=d<6?cabOfShape(x):null;if(c)planLocSet(c,d+1).forEach(v=>r.add(v))});return r}
+const shHit=(sh,set)=>{if(!set||sh.type!=='loc')return false;if(sh.loc&&set.has(sh.loc))return true;const c=cabOfShape(sh);if(!c)return false;for(const l of planLocSet(c))if(set.has(l))return true;return false};
+const planHasLoc=(p,l)=>planLocSet(p).has(l);
 function planInner(pl,o){
   o=o||{};let h='';
   if(o.edit)h+=`<defs><pattern id="grid" width="50" height="50" patternUnits="userSpaceOnUse"><path d="M50 0H0V50" fill="none" stroke="var(--line)" stroke-width="1"/></pattern></defs>`;
@@ -862,7 +861,7 @@ function planInner(pl,o){
       else{if(o.hl&&o.hl.size&&!o.edit)cls.push('dim');if(shHit(s,o.has))cls.push('has')}
     }
     const cb=s.type==='loc'?cabOfShape(s):null;
-    if(o.sel===s.id||(o.selLoc&&s.type==='loc'&&(s.loc===o.selLoc||(cb&&cb.shapes.some(x=>x.loc===o.selLoc)))))cls.push('sel');
+    if(o.sel===s.id||(o.selLoc&&s.type==='loc'&&(s.loc===o.selLoc||(cb&&planLocSet(cb).has(o.selLoc)))))cls.push('sel');
     const txt=s.type==='loc'?(s.loc||'未指定'):(s.label||'');
     h+=`<g><rect class="${cls.join(' ')}" data-sid="${s.id}"${s.type==='loc'?` data-loc="${esc(s.loc||'')}"${cb?` data-cab="${esc(cb.id)}"`:''}`:''} x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" rx="6"/>`;
     if(txt){
@@ -905,10 +904,10 @@ function planEditor(){
     const lh=pl.isCab?`<button class="btn" data-act="cabBack">← 返回平面圖</button>`:`<select id="pl-sel" aria-label="平面圖">${plans.map(x=>`<option value="${esc(x.id)}" ${x.id===S.planId?'selected':''}>${esc(x.name)}</option>`).join('')}</select><button class="btn" data-act="newPlan">＋ 新增</button>`;
     const n=pl.shapes.filter(x=>x.type==='loc'&&x.loc).length;
     return `<section class="card"><div class="row">${lh}</div>
-      <div class="row" style="margin-top:10px"><b class="grow" style="font-size:16px">${esc(pl.name)}${pl.isCab?'（櫃格）':''}</b><button class="btn primary" data-act="plEditOn">✎ 編輯</button></div>${heatBar()}
+      <div class="row" style="margin-top:10px"><b class="grow" style="font-size:16px">${esc(pl.name)}${pl.isCab?'（'+cabLbl(pl)+'）':''}</b><button class="btn primary" data-act="plEditOn">✎ 編輯</button></div>${heatBar()}
       <div class="planwrap" style="margin-top:10px"><div style="width:${S.zoom*100}%"><svg id="plan-svg" data-mode="view" viewBox="0 0 ${pl.w} ${pl.h}">${planInner(pl,{has:locsWithStock()})}</svg></div></div>
       <div class="row" style="margin-top:10px;flex-wrap:wrap"><span class="small muted">縮放</span>${[1,1.5,2,3].map(z=>`<button class="btn sm ${S.zoom===z?'primary':''}" data-act="zoom" data-z="${z}">${z}×</button>`).join('')}</div>
-      <p class="small muted" style="margin-top:8px">已畫 ${n} 個${pl.isCab?'格子':'儲位'}。已鎖定，要修改請按「編輯」。${pl.isCab?'':'有 ▦ 的儲位可以點進去看櫃格圖。'}</p></section>`;
+      <p class="small muted" style="margin-top:8px">已畫 ${n} 個${pl.isCab?'格子':'儲位'}。已鎖定，要修改請按「編輯」。${pl.isCab?'':'有 ▦ 的儲位可以點進去看櫃位圖。'}</p></section>`;
   }
   const sel=pl.shapes.find(x=>x.id===S.selShape);
   const known=new Set(S.locs.map(l=>l.code));
@@ -918,21 +917,21 @@ function planEditor(){
       ${S.ppList?`<div class="chips" style="max-height:180px;overflow:auto;margin-bottom:6px">${S.locs.map(l=>`<button class="chip ${sel.loc===l.code?'on':''}" data-act="ppPickLoc" data-loc="${esc(l.code)}"><span class="mono" style="white-space:normal;overflow-wrap:anywhere;text-align:left">${esc(l.code)}</span></button>`).join('')||'<span class="small muted">主檔還沒有儲位</span>'}</div>`:''}
       <div class="hint ${sel.loc?(known.has(sel.loc)?'ok':'warn'):''}">${sel.loc?(known.has(sel.loc)?'已連到主檔儲位。':'主檔還沒有這個儲位。'):'輸入名稱，或從清單選一個已建立的儲位。'}</div>${sel.loc&&!known.has(sel.loc)?`<button class="btn sm" data-act="ppMakeLoc">建立這個儲位</button>`:''}`
       :`<label for="pp-label">文字</label><input id="pp-label" type="text" data-pp="label" autocomplete="off" value="${esc(sel.label)}">`}
-    ${sel.type==='loc'&&!pl.isCab?`<div class="row" style="margin-top:12px"><button class="btn primary grow" data-act="cabOpen">${sel.cab?'進入櫃格圖':'編輯櫃格'}</button>${sel.cab?`<button class="btn ${S.confirm==='cabrm'?'armed':''}" data-act="cabRm">${S.confirm==='cabrm'?'確定移除':'移除櫃格圖'}</button>`:''}</div><p class="small muted" style="margin-top:6px">${sel.cab?'這個儲位有櫃格圖，會顯示 ▦。再點一下已選取的儲位也能進入。':'把這個儲位當成一座櫃子，另開一張圖畫出裡面的格子。'}</p>`:''}
+    ${sel.type==='loc'&&cabDepth(pl)<3?`<div class="row" style="margin-top:12px"><button class="btn primary grow" data-act="cabOpen">${pl.isCab?(sel.cab?'進入格位圖':'編輯格位'):(sel.cab?'進入櫃位圖':'編輯櫃位')}</button>${sel.cab?`<button class="btn ${S.confirm==='cabrm'?'armed':''}" data-act="cabRm">${S.confirm==='cabrm'?'確定移除':'移除櫃位圖'}</button>`:''}</div><p class="small muted" style="margin-top:6px">${sel.cab?'這個儲位有櫃位圖，會顯示 ▦。再點一下已選取的儲位也能進入。':'把這個儲位當成一座櫃子，另開一張圖畫出裡面的格子。'}</p>`:''}
     <div class="row" style="margin-top:12px;flex-wrap:wrap"><span class="small muted">寬</span><button class="btn sm" data-act="ppSize" data-a="w" data-d="-20">−</button><button class="btn sm" data-act="ppSize" data-a="w" data-d="20">＋</button><span class="small muted">高</span><button class="btn sm" data-act="ppSize" data-a="h" data-d="-20">−</button><button class="btn sm" data-act="ppSize" data-a="h" data-d="20">＋</button></div>
     <div class="row" style="margin-top:10px"><button class="btn grow" data-act="ppDup">複製</button><button class="btn danger grow ${S.confirm==='ppdel'?'armed':''}" data-act="ppDel">${S.confirm==='ppdel'?'確定刪除':'刪除'}</button></div></section>`:'';
   const onPlan=pl.shapes.filter(x=>x.type==='loc'&&x.loc).length;
   if(S.fs){
     const fit=S.zoom===1;
-    return `<div class="fsedit"><div class="row">${pl.isCab?`<button class="btn sm" data-act="cabBack">← 返回</button>`:''}<b class="grow" style="font-size:16px">${esc(pl.name)}${pl.isCab?'（櫃格）':''}</b>${pl.isCab?`<button class="btn sm ${S.fsGen?'primary':''}" data-act="fsGen">排格子</button>`:''}<button class="btn sm primary" data-act="fsClose">完成</button></div>
+    return `<div class="fsedit"><div class="row">${pl.isCab?`<button class="btn sm" data-act="cabBack">← 返回</button>`:''}<b class="grow" style="font-size:16px">${esc(pl.name)}${pl.isCab?'（'+cabLbl(pl)+'）':''}</b>${pl.isCab?`<button class="btn sm ${S.fsGen?'primary':''}" data-act="fsGen">排格子</button>`:''}<button class="btn sm primary" data-act="fsClose">完成</button></div>
       ${pl.isCab?importBanner()+(S.fsGen?cabGenCard(pl):''):''}
       <div class="seg">${TOOLS.map(t=>`<button class="${S.tool===t[0]?'on':''}" data-act="tool" data-t="${t[0]}">${t[1]}</button>`).join('')}</div>
       <div class="planwrap fscanvas"><div style="${fit?'width:100%;height:100%':`width:${S.zoom*100}%`}"><svg id="plan-svg" data-mode="edit" ${S.tool==='pan'?'data-pan="1"':''} style="${fit?'height:100%':''}" viewBox="0 0 ${pl.w} ${pl.h}">${planInner(pl,{edit:true,sel:S.selShape,has:locsWithStock(),nobg:S.hideBg})}</svg></div></div>
       <div class="row" style="flex-wrap:wrap"><span class="small muted">縮放</span>${[1,2,3,4].map(z=>`<button class="btn sm ${S.zoom===z?'primary':''}" data-act="zoom" data-z="${z}">${z}×</button>`).join('')}<span class="small muted grow" style="text-align:right">${TOOL_HINT[S.tool]}</span></div>
       ${prop?`<div class="fsprop">${prop}</div>`:''}</div>`;
   }
-  const head=pl.isCab?`<div class="row"><button class="btn" data-act="cabBack">← 返回平面圖</button><span class="grow small muted" style="text-align:right">櫃格圖</span></div>`:`<div class="row"><select id="pl-sel" aria-label="平面圖">${plans.map(x=>`<option value="${esc(x.id)}" ${x.id===S.planId?'selected':''}>${esc(x.name)}</option>`).join('')}</select><button class="btn" data-act="newPlan">＋ 新增</button></div>`;
-  const tail=pl.isCab?`<section class="card"><button class="btn danger ${S.confirm==='cabdel'?'armed':''}" data-act="cabDelHere">${S.confirm==='cabdel'?'確定刪除這張櫃格圖':'刪除這張櫃格圖'}</button></section>`
+  const head=pl.isCab?`<div class="row"><button class="btn" data-act="cabBack">← 返回平面圖</button><span class="grow small muted" style="text-align:right">櫃位圖</span></div>`:`<div class="row"><select id="pl-sel" aria-label="平面圖">${plans.map(x=>`<option value="${esc(x.id)}" ${x.id===S.planId?'selected':''}>${esc(x.name)}</option>`).join('')}</select><button class="btn" data-act="newPlan">＋ 新增</button></div>`;
+  const tail=pl.isCab?`<section class="card"><button class="btn danger ${S.confirm==='cabdel'?'armed':''}" data-act="cabDelHere">${S.confirm==='cabdel'?'確定刪除這張櫃位圖':'刪除這張櫃位圖'}</button></section>`
     :`<section class="card"><button class="btn danger ${S.confirm==='plandel'?'armed':''}" data-act="delPlan">${S.confirm==='plandel'?'確定刪除這張平面圖':'刪除這張平面圖'}</button></section>`;
   return importBanner()+(pl.isCab?cabGenCard(pl):uploadCard())+`<section class="card">
     ${head}
@@ -949,12 +948,12 @@ function planEditor(){
 function cabPre(pl){if(S.form.cp!=null)return S.form.cp;const par=S.plans.find(x=>x.id===pl.parent),ps=par&&par.shapes.find(x=>x.id===pl.parentShape);return ((ps&&ps.loc)||pl.name)+'-'}
 function cabGenCard(pl){
   const has=pl.shapes.some(x=>x.type==='loc');
-  return `<section class="card"><div class="title">快速排出櫃格</div>
+  return `<section class="card"><div class="title">快速排出櫃位</div>
     <p class="small muted" style="margin-bottom:8px">輸入列數與欄數，自動排出整齊的格子，名稱依「前綴＋列-欄」命名；也可以填每列的名稱（例如上層、中層、下層），名稱就變成「前綴＋層名」。排好後可逐格調整、改名。</p>
     <div class="row"><div class="grow"><label for="cg-r">列數（由上往下）</label><input id="cg-r" type="number" inputmode="numeric" min="1" max="20" data-k="cr" value="${esc(S.form.cr||'3')}"></div><div class="grow"><label for="cg-c">欄數（由左往右）</label><input id="cg-c" type="number" inputmode="numeric" min="1" max="20" data-k="cc" value="${esc(S.form.cc||'4')}"></div></div>
     <label for="cg-n">每列的名稱（選填，例 上層,中層,下層）</label><input id="cg-n" type="text" data-k="cn" autocomplete="off" placeholder="填了就以這些名稱為準，列數自動對應" value="${esc(S.form.cn||'')}">
     <label for="cg-p">名稱前綴</label><input id="cg-p" type="text" data-k="cp" autocomplete="off" value="${esc(cabPre(pl))}">
-    <button class="btn primary ${S.confirm==='cabgen'?'armed':''}" style="margin-top:10px" data-act="cabGen">${S.confirm==='cabgen'?'確定，取代現有格子':has?'重新排出格子':'排出格子'}</button></section>`;
+    <button class="btn primary ${S.confirm==='cabgen'?'armed':''}" style="margin-top:10px" data-act="cabGen">${S.confirm==='cabgen'?'確定，取代現有格子':has?'重新排出格子':'排出格子'}</button>${has?`<button class="btn" style="margin-top:8px;width:100%" data-act="cabAdd">保留現有格子，在下方追加這些列</button><p class="small muted" style="margin:6px 0 0">追加不會動到已排好的格子，空間不夠時畫布會自動加高。</p>`:''}</section>`;
 }
 function svgPt(e){const svg=$('#plan-svg');const pt=svg.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;const m=svg.getScreenCTM();return m?pt.matrixTransform(m.inverse()):{x:0,y:0}}
 let drag=null;
@@ -989,17 +988,17 @@ function renderMap(){
   let info='';
   if(m.sel){
     const rows=S.stock.filter(x=>x.loc===m.sel).sort((a,b)=>a.pn.localeCompare(b.pn));
-    const cs=!pl.isCab&&pl.shapes.find(x=>x.cab&&x.loc!==m.sel&&cabOfShape(x)&&cabOfShape(x).shapes.some(y=>y.loc===m.sel));
-    info=`<div class="stockhead" style="margin-top:12px"><span class="loc">${esc(m.sel)}</span>${pathHtml(m.sel)}<span class="small muted">${rows.length?rows.length+' 種零件':'空儲位'}</span>${cs?`<button class="btn sm right" data-act="mapCab" data-id="${esc(cs.cab)}">看櫃格圖</button>`:''}${m.hl.length>1?`<button class="btn sm right" data-act="mapSel" data-loc="">看全部</button>`:''}</div>${rows.map(x=>stockRow(x,itemBy,'loc')).join('')}`;
+    const cs=pl.shapes.find(x=>x.cab&&x.loc!==m.sel&&cabOfShape(x)&&planLocSet(cabOfShape(x)).has(m.sel));
+    info=`<div class="stockhead" style="margin-top:12px"><span class="loc">${esc(m.sel)}</span>${pathHtml(m.sel)}<span class="small muted">${rows.length?rows.length+' 種零件':'空儲位'}</span>${cs?`<button class="btn sm right" data-act="mapCab" data-id="${esc(cs.cab)}">看櫃位圖</button>`:''}${m.hl.length>1?`<button class="btn sm right" data-act="mapSel" data-loc="">看全部</button>`:''}</div>${rows.map(x=>stockRow(x,itemBy,'loc')).join('')}`;
   }else{
     const list=m.hl.filter(l=>onPlan.has(l));
     info=list.length?`<div style="margin-top:12px">${list.map(l=>{const rows=S.stock.filter(x=>x.loc===l);return `<button class="lrow" data-act="mapSel" data-loc="${esc(l)}"><span class="loc">${esc(l)}</span><span class="grow small muted">${rows.length?rows.map(x=>esc(x.pn)+' ×'+fmt(x.qty)).join('、'):'空儲位'}</span></button>`}).join('')}</div>`:'';
   }
   el.innerHTML=`<div class="panel" role="dialog" aria-label="平面圖">
-    <div class="row" style="margin-bottom:10px">${pl.isCab?`<button class="btn sm" data-act="mapBack">← 返回</button>`:''}<h2 style="font-size:18px;margin-left:${pl.isCab?8:0}px" class="grow">${pl.isCab?esc(pl.name)+'（櫃格）':m.pick?'點選要放的儲位':'平面圖位置'}</h2><button class="btn sm" data-act="closeMap">關閉</button></div>
+    <div class="row" style="margin-bottom:10px">${pl.isCab?`<button class="btn sm" data-act="mapBack">← 返回</button>`:''}<h2 style="font-size:18px;margin-left:${pl.isCab?8:0}px" class="grow">${pl.isCab?esc(pl.name)+'（'+cabLbl(pl)+'）':m.pick?'點選要放的儲位':'平面圖位置'}</h2><button class="btn sm" data-act="closeMap">關閉</button></div>
     ${chips}
     <div class="planwrap"><svg class="mapsvg" data-mode="view" viewBox="${vb}">${planInner(pl,{hl,has,selLoc:m.sel})}</svg></div>
-    <div class="row" style="margin-top:8px"><button class="btn sm" data-act="mapFull">${m.full?'聚焦':'看全圖'}</button><button class="btn sm" data-act="planEdit">${pl.isCab?'編輯櫃格':'編輯平面圖'}</button></div>
+    <div class="row" style="margin-top:8px"><button class="btn sm" data-act="mapFull">${m.full?'聚焦':'看全圖'}</button><button class="btn sm" data-act="planEdit">${pl.isCab?'編輯櫃位':'編輯平面圖'}</button></div>
     ${missing.length?`<p class="hint warn">還沒畫在平面圖上：${missing.map(esc).join('、')}</p>`:''}
     ${info}
   </div>`;
@@ -1127,7 +1126,7 @@ function renderPic(){
   el.innerHTML=`<div class="panel" role="dialog" aria-label="物料照片">
     <div class="row" style="margin-bottom:10px"><div class="grow"><div class="pn">${esc(p.pn)}</div><div class="small muted">${esc(it.name||'')}</div></div><button class="btn sm" data-act="closePhoto">關閉</button></div>
     <img class="bigpic" data-ph="${esc(sid(p.pn))}" src="${BLANK}" alt="物料照片">
-    ${it.note?`<p class="small" style="margin-top:10px">${esc(it.note)}</p>`:''}</div>`;
+    ${it.spec?`<p class="small" style="margin-top:10px"><b>規格</b> ${esc(it.spec)}</p>`:''}${it.note?`<p class="small" style="margin-top:10px">${esc(it.note)}</p>`:''}</div>`;
 }
 async function setItemPhoto(file){
   const c=S.chk;if(!c)return;
@@ -1176,7 +1175,7 @@ function renderCheck(){
   if(!st){S.chk=null;off();return}
   el.hidden=false;
   const it=ctx().itemBy.get(c.pn)||{};
-  const sig=[c.pn,c.loc,st.qty,st.verifiedAt||0,it.ph?1:0,it.owner||'',it.note||'',it.supplier||'',st.since||0,S.plans.length].join('|');
+  const sig=[c.pn,c.loc,st.qty,st.verifiedAt||0,it.ph?1:0,it.owner||'',it.note||'',it.spec||'',it.supplier||'',st.since||0,S.plans.length].join('|');
   if(el.dataset.rev===sig){updateChk();return}
   el.dataset.rev=sig;
   const v=verInfo(st);
@@ -1185,7 +1184,7 @@ function renderCheck(){
     <div class="row" style="margin-bottom:10px"><span class="loc" style="font-size:20px;padding:4px 12px">${esc(c.loc)}</span>${pathHtml(c.loc)?'<span style="margin-left:8px">'+pathHtml(c.loc)+'</span>':''}${S.plans.length?`<button class="btn sm" style="margin-left:10px" data-act="mapLoc" data-loc="${esc(c.loc)}">平面圖</button>`:''}<span class="grow"></span><button class="btn sm" data-act="closeCheck">關閉</button></div>
     ${it.ph?`<img class="shot" style="margin:0 0 10px;cursor:pointer" data-act="viewPhoto" data-pn="${esc(c.pn)}" data-ph="${esc(sid(c.pn))}" src="${BLANK}" alt="零件照片，點一下放大">`:''}
     <div class="pn" style="font-size:18px">${esc(c.pn)}</div><div class="muted">${esc(it.name||'')}</div>
-    ${meta?`<div class="meta1">${meta}</div>`:''}${it.note?`<div class="note" style="-webkit-line-clamp:6">${esc(it.note)}</div>`:''}
+    ${meta?`<div class="meta1">${meta}</div>`:''}${it.spec?`<div class="small"><b>規格</b> ${esc(it.spec)}</div>`:''}${it.note?`<div class="note" style="-webkit-line-clamp:6">${esc(it.note)}</div>`:''}
     <div class="sysq"><b>${fmt(st.qty)}</b><span class="mono muted">PCS 系統數量</span></div>
     <p class="small ${v.ok?'st-ok':'st-warn'}">${esc(v.t)}${st.verifiedBy?'・'+esc(st.verifiedBy):''}</p>
     <div style="height:12px"></div>
@@ -1249,8 +1248,8 @@ V.master0=()=>{
   const seg=`<div class="seg"><button class="${S.seg==='items'?'on':''}" data-act="seg" data-v="items">物料主檔 (${S.items.length})</button><button class="${S.seg==='locs'?'on':''}" data-act="seg" data-v="locs">倉庫儲位 (${S.locs.length})</button><button class="${S.seg==='plan'?'on':''}" data-act="seg" data-v="plan">平面圖 (${topPlans().length})</button></div>`;
   if(S.seg==='plan')return seg+planEditor();
   if(S.seg==='items') return seg+`
-    ${S.canScan?`<button class="btn primary big" data-act="openScan" data-mode="master">拍照掃描，批次新增料號</button>`:''}
     <section class="card"><div class="title">新增料號</div>
+      ${S.canScan?`<button class="btn primary big" style="margin-bottom:10px" data-act="openScan" data-mode="fill">拍照，自動填入下面的欄位</button>`:''}
       <label for="m-pn">料號</label><input id="m-pn" type="text" data-k="mpn" data-next="m-name" autocapitalize="characters" autocomplete="off" value="${esc(S.form.mpn)}">
       <label for="m-name">品名</label><input id="m-name" type="text" data-k="mname" data-next="m-sup" autocomplete="off" value="${esc(S.form.mname)}">
       <label for="m-sup">進貨廠商</label><input id="m-sup" type="text" data-k="msupplier" data-next="m-type" list="dl-sup2" autocomplete="off" value="${esc(S.form.msupplier)}"><datalist id="dl-sup2">${supOpts()}</datalist>
@@ -1261,6 +1260,7 @@ V.master0=()=>{
       <label>物料照片（日後拿實物對照用）</label>
       ${S.mphoto?`<img class="shot" style="margin:0 0 8px" src="${S.mphoto}" alt="物料照片預覽">`:''}
       <div class="row"><label class="btn grow" for="m-cam">${S.mphoto?'重拍':'拍照'}</label><label class="btn grow" for="m-pick">從相簿選</label>${S.mphoto?`<button class="btn" data-act="mphotoDel">移除</button>`:''}</div>
+      <label for="m-spec">規格（尺寸、材質、型號等，可直接點選常用的）</label><input id="m-spec" type="text" data-k="mspec" list="dl-spec" autocomplete="off" value="${esc(S.form.mspec)}">${specChips('mspec')}
       <label for="m-desc">敘述（顏色、尺寸、用途，在首頁搜尋時會用到）</label><textarea id="m-desc" class="plain" data-k="mdesc" placeholder="例 藍色、外徑 20mm、附原廠盒，專案 A 用">${esc(S.form.mdesc)}</textarea>
       <div style="height:12px"></div><button class="btn primary" data-act="addItem">新增</button>
       <details style="margin-top:14px"><summary>一次貼上多筆</summary>
@@ -1278,8 +1278,13 @@ V.master0=()=>{
 
 /* ---------- render ---------- */
 const TABS=[['find','查找'],['store','收存'],['verify','核對'],['count','盤點'],['master','主檔']];
+const OVL=['sheet','scan','check','reply','map','pic','xo'];
+const ovSig=el=>{const p=el&&el.querySelector('.panel');return p?(p.getAttribute('aria-label')||'')+(el.id==='xo'?(el.dataset.k||'').replace(/[^a-z].*$/,''):''):null};
+function ovSave(){const o={};OVL.forEach(id=>{const el=document.getElementById(id),p=el&&el.querySelector('.panel');if(p&&p.scrollTop>0)o[id]={sig:ovSig(el),top:p.scrollTop}});return o}
+function ovRestore(o){for(const id in o){const el=document.getElementById(id),p=el&&el.querySelector('.panel');if(p&&ovSig(el)===o[id].sig)p.scrollTop=o[id].top}}
 function render(){
   if(S.dragging)return;
+  const _ov=ovSave();
   const act=document.activeElement;const id=act&&act.id;let a=null,b=null;
   try{a=act.selectionStart;b=act.selectionEnd}catch{}
   const v=$('#view');
@@ -1288,7 +1293,8 @@ function render(){
   const pend=S.counts.filter(c=>c.status==='pending').length;
   $('#tabs').innerHTML=TABS.map(t=>`<button class="${S.tab===t[0]?'on':''}" data-act="tab" data-tab="${t[0]}">${t[1]}${t[0]==='count'&&pend&&!S.meta.opened?`<span class="badge">${pend}</span>`:''}</button>`).join('');
   renderSheet();renderScan();renderCheck();renderReply();renderMap();renderGuide();renderPic();renderXo();
-  if(id){const el=document.getElementById(id);if(el&&el!==act){el.focus();try{if(a!=null)el.setSelectionRange(a,b)}catch{}}}
+  ovRestore(_ov);
+  if(id){const el=document.getElementById(id);if(el&&el!==act){el.focus({preventScroll:true});try{if(a!=null)el.setSelectionRange(a,b)}catch{}}}
   if(S.tab==='count')hint();
   if(S.tab==='store')sHint();
   hydrate();
@@ -1322,6 +1328,7 @@ function renderSheet(){
 }
 
 /* ---------- photo scan ---------- */
+const FILL_PROMPT='這是一張零件、料號標籤、包裝或規格書的照片。請找出這一個零件的資料，只回傳一個 JSON 物件：{"pn":"料號（也可能標示為圖號、P/N、Part No.、品號），逐字照抄，看不清楚就空字串","name":"品名","supplier":"廠商或品牌，沒有就空字串","spec":"規格，例如尺寸、材質、型號、電壓，沒有就空字串","type":"原物料、半成品、成品其中之一，不確定就空字串","note":"其他有用的說明，例如顏色、用途，沒有就空字串"}。不可猜測或補字。找不到任何資料就回傳 {}。';
 const SCAN_PROMPT='這是一張倉庫或工廠現場的照片，可能是工程圖標題欄、料號標籤、貨架標籤、銘牌、BOM 或清單。請找出照片中所有的料號（也可能標示為圖號、P/N、Part No.、品號）以及對應品名。只回傳 JSON 陣列，每筆格式 {"pn":"料號","name":"品名，沒有就留空字串","type":"原物料、半成品、成品其中之一，不確定就留空字串"}。料號必須逐字照抄照片上的字元，不可猜測或補字，看不清楚的就不要列出。最多 20 筆，找不到就回傳 []。';
 const SCAN_ERR={bad_key:'Gemini API key 無效或沒有權限，請到「主檔」最下方檢查設定。',network:'連不上 Gemini，請檢查網路。',ai_error:'Gemini 回傳錯誤，請稍後再試。',not_granted:'你沒有允許使用 Claude 辨識，可以手動輸入。',sampling_disabled:'這個帳號無法使用辨識功能，請手動輸入。',images_unavailable:'這個畫面無法傳送照片，請手動輸入。',rate_limited:'辨識次數已達上限，請稍後再試。',image_rejected:'這張照片無法讀取，請換一張。',invalid_json:'沒有讀到料號。請拍近一點、光線充足、文字對正再試。',empty_completion:'沒有讀到料號。請拍近一點再試。',session_expired:'登入已過期，請重新開啟頁面。'};
 function scanState(p){const sc=S.scan;if(sc){Object.assign(sc,p);sc.rev=(sc.rev||0)+1}render()}
@@ -1332,8 +1339,18 @@ async function runScan(file){
   scanState({status:'busy',cands:[],url,msg:''});
   try{
     const smp=await getAI();
-    const r=await smp.json(SCAN_PROMPT,{images:file});
+    const fill=sc.mode==='fill';
+    const r=await Promise.race([smp.json(fill?FILL_PROMPT:SCAN_PROMPT,{images:file}),new Promise((_,no)=>setTimeout(()=>no({code:'timeout'}),60000))]);
     if(S.scan!==sc)return;
+    if(fill){
+      const o=(Array.isArray(r)?r[0]:r)||{},got=[],set=(k,v,label)=>{v=String(v||'').trim();if(v&&!String(S.form[k]||'').trim()){S.form[k]=v;got.push(label)}};
+      set('mpn',norm(o.pn||''),'料號');set('mname',o.name,'品名');set('msupplier',o.supplier,'廠商');set('mspec',o.spec,'規格');set('mdesc',o.note,'敘述');
+      if(TYPES.includes(o.type)&&!S.form.mtypeSel){S.form.mtypeSel=o.type;got.push('類別')}
+      if(!got.length){scanState({status:'err',msg:'照片裡沒有辨識到可填入的資料，或欄位已經有內容。請拍近一點、光線充足再試。'});return}
+      A.closeScan();render();
+      const pn=norm(S.form.mpn||'');toast('已填入：'+got.join('、')+(pn&&S.items.some(i=>i.pn===pn)?'。注意：主檔已有這個料號':'。請核對後按新增'),pn&&S.items.some(i=>i.pn===pn)?'warn':'');
+      return;
+    }
     const seen=new Set();
     const cands=(Array.isArray(r)?r:[]).map(x=>({pn:norm(x&&x.pn),name:String((x&&x.name)||'').trim(),type:TYPES.includes(x&&x.type)?x.type:'原物料'}))
       .filter(x=>x.pn&&!seen.has(x.pn)&&seen.add(x.pn)).slice(0,20);
@@ -1341,7 +1358,7 @@ async function runScan(file){
     cands.forEach(c=>c.on=!have.has(c.pn));
     if(sc.mode!=='master'&&cands.length===1){applyScan(cands[0].pn,cands[0].name);return}
     scanState({status:'done',cands,msg:cands.length?'':'照片裡沒有找到料號。請拍近一點、光線充足再試。'});
-  }catch(e){if(S.scan!==sc)return;if(e&&e.code==='cancelled')return;scanState({status:'err',msg:SCAN_ERR[e&&e.code]||'辨識失敗，請再試一次。'})}
+  }catch(e){if(S.scan!==sc)return;if(e&&e.code==='cancelled')return;scanState({status:'err',msg:e&&e.code==='timeout'?'辨識逾時，請檢查網路後再試。':(SCAN_ERR[e&&e.code]||'辨識失敗，請再試一次。')})}
 }
 function applyScan(pn,name){const mode=S.scan&&S.scan.mode;A.closeScan();if(mode==='search'){S.form.q=pn;pushRecent(pn);render()}else if(mode==='store'){S.form.spn=pn;if(name&&!(S.form.snm||'').trim())S.form.snm=name;render()}else{S.form.pn=pn;render();$('#f-qty')?.focus()}}
 function renderScan(){
@@ -1354,7 +1371,7 @@ function renderScan(){
   const m=sc.mode==='master';
   const acc=S.scanAccept||'image/*';
   el.innerHTML=`<div class="panel" role="dialog" aria-label="拍照辨識料號">
-    <div class="row" style="margin-bottom:6px"><h2 style="font-size:18px" class="grow">拍照辨識料號</h2><button class="btn sm" data-act="closeScan">關閉</button></div>
+    <div class="row" style="margin-bottom:6px"><h2 style="font-size:18px" class="grow">${sc.mode==='fill'?'拍照自動填入':'拍照辨識料號'}</h2><button class="btn sm" data-act="closeScan">關閉</button></div>
     <p class="small muted">拍工程圖標題欄、料號標籤或清單，文字要清楚、對正。辨識結果請核對後再使用。</p>
     <div class="row" style="margin-top:12px">
       <label class="btn primary grow" style="text-align:center" for="scan-cam">拍照</label>
@@ -1441,7 +1458,7 @@ const A={
     if(!pn){toast('請輸入料號','bad');return}
     if(S.items.some(i=>i.pn===pn)){toast('這個料號已經在主檔','bad');return}
     const dloc=norm(S.form.mloc);
-    if(await w(async()=>{const ph=!!S.mphoto;if(dloc&&!S.locs.some(l=>l.code===dloc))await db.doc('locations/'+sid(dloc)).set({code:dloc,zone:S.form.mtypeSel||'原物料'});await db.doc('items/'+sid(pn)).set({pn,name,ph,type:S.form.mtypeSel||'原物料',...(dloc?{defLoc:dloc}:{}),...((S.form.msupplier||'').trim()?{supplier:S.form.msupplier.trim()}:{}),...((S.form.mdesc||'').trim()?{note:S.form.mdesc.trim()}:{})});if(S.mphoto){await db.doc('photos/'+sid(pn)).set({d:S.mphoto});PH.delete(sid(pn))}})){S.mphoto=null;S.form.mpn='';S.form.mname='';S.form.mdesc='';S.form.mloc='';render();$('#m-pn')?.focus();toast('已新增 '+pn)}
+    if(await w(async()=>{const ph=!!S.mphoto;if(dloc&&!S.locs.some(l=>l.code===dloc))await db.doc('locations/'+sid(dloc)).set({code:dloc,zone:S.form.mtypeSel||'原物料'});await db.doc('items/'+sid(pn)).set({pn,name,ph,type:S.form.mtypeSel||'原物料',...(dloc?{defLoc:dloc}:{}),...((S.form.msupplier||'').trim()?{supplier:S.form.msupplier.trim()}:{}),...((S.form.mdesc||'').trim()?{note:S.form.mdesc.trim()}:{}),...((S.form.mspec||'').trim()?{spec:S.form.mspec.trim()}:{})});if(S.mphoto){await db.doc('photos/'+sid(pn)).set({d:S.mphoto});PH.delete(sid(pn))}})){S.mphoto=null;S.form.mpn='';S.form.mname='';S.form.mdesc='';S.form.mspec='';S.form.mloc='';render();$('#m-pn')?.focus();toast('已新增 '+pn)}
   },
   async importItems(){
     const lines=(S.form.bulk||'').split(/\n/).map(s=>s.trim()).filter(Boolean);let n=0,skip=0;
@@ -1616,7 +1633,7 @@ const A={
     saveFile('庫存-'+fstamp()+'.csv',toCsv(rows),'text/csv');
   },
   dExportItems(){
-    const rows=[['料號','品名','廠商','類別','敘述','預設櫃位']].concat(S.items.map(i=>[i.pn,i.name||'',i.supplier||'',i.type||'',i.note||'',i.defLoc||'']));
+    const rows=[['料號','品名','廠商','類別','敘述','預設櫃位','規格']].concat(S.items.map(i=>[i.pn,i.name||'',i.supplier||'',i.type||'',i.note||'',i.defLoc||'',i.spec||'']));
     saveFile('料號-'+fstamp()+'.csv',toCsv(rows),'text/csv');
   },
   dTemplate(){saveFile('料號範本.csv',toCsv([['料號','品名','廠商','類別','敘述','預設櫃位'],['BRG-6204','軸承 6204','範例廠商','原物料','深溝球軸承','A櫃-1-1'],['SHF-001','傳動軸','','半成品','','']]),'text/csv')},
@@ -1627,7 +1644,7 @@ const A={
     if(P.kind==='csv'){
       const have=new Set(S.items.map(i=>i.pn)),add=P.list.filter(x=>!have.has(x.pn));let n=0;
       S.dataBusy='匯入中…';render();
-      const ok=await w(async()=>{const hl=new Set(S.locs.map(l=>l.code));for(const x of add){if(x.defLoc&&!hl.has(x.defLoc)){await db.doc('locations/'+sid(x.defLoc)).set({code:x.defLoc,zone:x.type});hl.add(x.defLoc)}await db.doc('items/'+sid(x.pn)).set({pn:x.pn,name:x.name,type:x.type,...(x.defLoc?{defLoc:x.defLoc}:{}),...(x.supplier?{supplier:x.supplier}:{}),...(x.note?{note:x.note}:{})});n++;if(n%20===0){S.dataBusy=`匯入中 ${n}/${add.length}`;render()}}});
+      const ok=await w(async()=>{const hl=new Set(S.locs.map(l=>l.code));for(const x of add){if(x.defLoc&&!hl.has(x.defLoc)){await db.doc('locations/'+sid(x.defLoc)).set({code:x.defLoc,zone:x.type});hl.add(x.defLoc)}await db.doc('items/'+sid(x.pn)).set({pn:x.pn,name:x.name,type:x.type,...(x.defLoc?{defLoc:x.defLoc}:{}),...(x.supplier?{supplier:x.supplier}:{}),...(x.note?{note:x.note}:{}),...(x.spec?{spec:x.spec}:{})});n++;if(n%20===0){S.dataBusy=`匯入中 ${n}/${add.length}`;render()}}});
       S.dataBusy='';PENDING=null;S.dataPending=null;S.dataMsg=ok?{t:'ok',m:`已匯入 ${n} 筆新料號。`}:{t:'bad',m:`匯入中斷，已匯入 ${n} 筆。`};render();return;
     }
     const rep_=d.mode==='replace';
@@ -1659,7 +1676,7 @@ const A={
   },
   async delPlan(){
     if(S.confirm!=='plandel'){S.confirm='plandel';render();clearTimeout(A.t);A.t=setTimeout(()=>{S.confirm=null;render()},4000);return}
-    S.confirm=null;const id=S.planId,kids=S.plans.filter(p=>p.isCab&&p.parent===id).map(p=>p.id);
+    S.confirm=null;const id=S.planId,kids=descCabs(id);
     if(await w(async()=>{for(const k of kids)await db.doc('plans/'+k).delete().catch(()=>{});await db.doc('plans/'+id).delete();await db.doc('photos/plan_'+id).delete().catch(()=>{})})){S.pl=null;S.planId=null;S.plEdit=null;S.selShape=null;render();toast('已刪除平面圖')}
   },
   ppDup(){
@@ -1674,7 +1691,7 @@ const A={
   },
   ppDel(){
     if(S.confirm!=='ppdel'){S.confirm='ppdel';render();clearTimeout(A.t);A.t=setTimeout(()=>{S.confirm=null;render()},4000);return}
-    S.confirm=null;const gone=S.pl.shapes.find(x=>x.id===S.selShape);if(gone&&gone.cab)db.doc('plans/'+gone.cab).delete().catch(()=>{});
+    S.confirm=null;const gone=S.pl.shapes.find(x=>x.id===S.selShape);if(gone&&gone.cab){[gone.cab,...descCabs(gone.cab)].forEach(k=>db.doc('plans/'+k).delete().catch(()=>{}))}
     S.pl.shapes=S.pl.shapes.filter(x=>x.id!==S.selShape);S.selShape=null;queueSave();render();
   },
   ppSize(d){const pl=S.pl,sh=pl&&pl.shapes.find(x=>x.id===S.selShape);if(!sh)return;const a=d.a;sh[a]=Math.max(20,Math.min(a==='w'?pl.w-sh.x:pl.h-sh.y,sh[a]+(+d.d)));refreshSvg();queueSave()},
@@ -1696,9 +1713,9 @@ const A={
   closeMap(){S.map=null;render()},
   planEdit(){if(S.map&&S.plans.some(p=>p.id===S.map.planId)){S.planId=S.map.planId;S.plEdit=S.map.planId;S.selShape=null;syncPl(true)}S.map=null;S.tab='master';S.seg='plan';render()},
   mapCab(d){if(!S.map)return;const c=S.plans.find(p=>p.id===d.id);if(!c)return;S.map.back=S.map.planId;S.map.planId=c.id;S.map.sel=null;S.map.full=false;S.map.rev++;render()},
-  mapBack(){if(!S.map)return;const b=S.plans.find(p=>p.id===S.map.back)||topPlans()[0];if(!b)return;S.map.planId=b.id;S.map.back=null;S.map.sel=null;S.map.rev++;render()},
+  mapBack(){if(!S.map)return;const cur=S.plans.find(p=>p.id===S.map.planId),b=S.plans.find(p=>cur&&p.id===cur.parent)||S.plans.find(p=>p.id===S.map.back)||topPlans()[0];if(!b)return;S.map.planId=b.id;S.map.back=null;S.map.sel=null;S.map.rev++;render()},
   async cabOpen(){
-    const pl=S.pl,sh=pl&&pl.shapes.find(x=>x.id===S.selShape);if(!sh||sh.type!=='loc'||pl.isCab)return;
+    const pl=S.pl,sh=pl&&pl.shapes.find(x=>x.id===S.selShape);if(!sh||sh.type!=='loc'||cabDepth(pl)>=3)return;
     if(sh.cab&&S.plans.some(p=>p.id===sh.cab)){clearTimeout(S.plTimer);S.plTimer=0;await savePlan();S.plEdit=sh.cab;S.planId=sh.cab;S.selShape=null;S.zoom=1;S.fsGen=!(S.plans.find(p=>p.id===sh.cab)||{shapes:[]}).shapes.length;S.confirm=null;syncPl(true);render();scrollTo(0,0);return}
     if(!sh.loc){toast('先替這個圖形取個名稱，例如 A櫃','bad');const i=$('#pp-loc');if(i)i.focus();return}
     const id='c_'+pl.id+'_'+sh.id,W=1000,H=700;
@@ -1719,15 +1736,33 @@ const A={
     const sh=S.pl&&S.pl.shapes.find(x=>x.id===S.selShape);if(!sh||!sh.cab)return;
     if(S.confirm!=='cabrm'){S.confirm='cabrm';render();clearTimeout(A.t);A.t=setTimeout(()=>{S.confirm=null;render()},4000);return}
     S.confirm=null;const id=sh.cab;
-    if(await w(()=>db.doc('plans/'+id).delete())){delete sh.cab;queueSave();render();toast('已移除櫃格圖')}
+    if(await w(async()=>{for(const k of descCabs(id))await db.doc('plans/'+k).delete().catch(()=>{});await db.doc('plans/'+id).delete()})){delete sh.cab;queueSave();render();toast('已移除櫃位圖')}
   },
   async cabDelHere(){
     const pl=S.pl;if(!pl||!pl.isCab)return;
     if(S.confirm!=='cabdel'){S.confirm='cabdel';render();clearTimeout(A.t);A.t=setTimeout(()=>{S.confirm=null;render()},4000);return}
     S.confirm=null;const id=pl.id,par=S.plans.find(x=>x.id===pl.parent);
     clearTimeout(S.plTimer);S.plTimer=0;
-    const ok=await w(async()=>{await db.doc('plans/'+id).delete();if(par){const shapes=par.shapes.map(x=>{if(x.id!==pl.parentShape)return x;const y={...x};delete y.cab;return y});await db.doc('plans/'+par.id).update({shapes})}});
-    if(ok){S.plEdit=par?par.id:null;S.planId=par?par.id:null;S.pl=null;S.selShape=null;syncPl(true);render();toast('已刪除櫃格圖')}
+    const ok=await w(async()=>{for(const k of descCabs(id))await db.doc('plans/'+k).delete().catch(()=>{});await db.doc('plans/'+id).delete();if(par){const shapes=par.shapes.map(x=>{if(x.id!==pl.parentShape)return x;const y={...x};delete y.cab;return y});await db.doc('plans/'+par.id).update({shapes})}});
+    if(ok){S.plEdit=par?par.id:null;S.planId=par?par.id:null;S.pl=null;S.selShape=null;syncPl(true);render();toast('已刪除櫃位圖')}
+  },
+  cabAdd(){
+    const pl=S.pl;if(!pl||!pl.isCab)return;
+    const rn=(S.form.cn||'').split(/[,，、\s]+/).filter(Boolean);
+    const R=rn.length||parseInt(S.form.cr||'3',10),C=parseInt(S.form.cc||'4',10);
+    const old=pl.shapes.filter(x=>x.type==='loc');
+    if(!(R>=1&&C>=1)||R*C>80||old.length+R*C>200){toast('列數、欄數請填 1 以上，一次最多 80 格','bad');return}
+    const pre=cabPre(pl),M=20,G=10,cw=Math.max(20,Math.floor((pl.w-2*M-(C-1)*G)/C/10)*10),ch=old.length?old[old.length-1].h:Math.max(20,Math.floor((pl.h-2*M-(R-1)*G)/R/10)*10);
+    const y0=pl.shapes.reduce((m,x)=>Math.max(m,x.y+x.h),0)+G,rowOff=new Set(old.map(x=>x.y)).size;
+    const used=new Set(pl.shapes.map(x=>x.loc).filter(Boolean)),shapes=[];
+    for(let r=0;r<R;r++)for(let c=0;c<C;c++){let n=norm(rn.length?(pre+rn[r]+(C>1?'-'+(c+1):'')):(pre+(rowOff+r+1)+'-'+(c+1)));if(used.has(n))n='';if(n)used.add(n);shapes.push({id:newSid(),type:'loc',x:M+c*(cw+G),y:y0+r*(ch+G),w:cw,h:ch,loc:n})}
+    const need=y0+R*(ch+G)+M;if(need>pl.h)pl.h=Math.ceil(need/10)*10;
+    pl.shapes=pl.shapes.concat(shapes);S.selShape=null;
+    const have=new Set(S.locs.map(l=>l.code)),par=S.plans.find(x=>x.id===pl.parent),ps=par&&par.shapes.find(x=>x.id===pl.parentShape);
+    const pz=(ps&&S.locs.find(l=>l.code===ps.loc)||{}).zone||'原物料';
+    const missing=shapes.filter(x=>x.loc&&!have.has(x.loc)).map(x=>({code:x.loc,zone:pz}));
+    S.planImport={id:pl.id,count:shapes.length,locs:shapes.length,missing,msg:`已在下方追加 ${shapes.length} 個格子，原本的格子沒有動。`};
+    S.fsGen=false;queueSave();render();
   },
   cabGen(){
     const pl=S.pl;if(!pl||!pl.isCab)return;
@@ -1746,11 +1781,11 @@ const A={
     S.planImport={id:pl.id,count:shapes.length,locs:shapes.length,missing,msg:`已排出 ${shapes.length} 個格子（${R} 列 × ${C} 欄）。可以逐格點選調整、改名。`};
     S.fsGen=false;queueSave();render();
   },
-  editItem(d){const i=S.items.find(x=>x.id===d.id);if(!i)return;S.editItem=i.id;S.form.einame=i.name||'';S.form.eisup=i.supplier||'';S.form.eiloc=i.defLoc||'';S.form.eidesc=i.note||'';render()},
+  editItem(d){const i=S.items.find(x=>x.id===d.id);if(!i)return;S.editItem=i.id;S.form.einame=i.name||'';S.form.eisup=i.supplier||'';S.form.eiloc=i.defLoc||'';S.form.eidesc=i.note||'';S.form.eispec=i.spec||'';render()},
   cancelEdit(){S.editItem=null;render()},
   async saveItem(d){
     const dl=norm(S.form.eiloc);
-    if(await w(async()=>{if(dl&&!S.locs.some(l=>l.code===dl))await db.doc('locations/'+sid(dl)).set({code:dl,zone:(S.items.find(x=>x.id===d.id)||{}).type||'原物料'});await db.doc('items/'+d.id).update({name:(S.form.einame||'').trim(),supplier:(S.form.eisup||'').trim(),defLoc:dl,note:(S.form.eidesc||'').trim()})})){S.editItem=null;render();toast('已儲存')}
+    if(await w(async()=>{if(dl&&!S.locs.some(l=>l.code===dl))await db.doc('locations/'+sid(dl)).set({code:dl,zone:(S.items.find(x=>x.id===d.id)||{}).type||'原物料'});await db.doc('items/'+d.id).update({name:(S.form.einame||'').trim(),supplier:(S.form.eisup||'').trim(),defLoc:dl,note:(S.form.eidesc||'').trim(),spec:(S.form.eispec||'').trim()})})){S.editItem=null;render();toast('已儲存')}
   },
   openScan(d){S.scan={mode:d.mode,status:'idle',cands:[],url:'',msg:'',rev:1};render()},
   closeScan(){if(S.scan&&S.scan.url){try{URL.revokeObjectURL(S.scan.url)}catch{}}S.scan=null;render()},
@@ -1830,7 +1865,7 @@ document.addEventListener('change',async e=>{
   if(t.id==='p-bg'){const f=t.files&&t.files[0];t.value='';if(f)setPlanBg(f);return}
   if(t.id==='s-cam'||t.id==='s-pick'){const f=t.files&&t.files[0];t.value='';if(f)setStorePhoto(f);return}
   if(t.id==='e-pic'){const f=t.files&&t.files[0];t.value='';if(f)setItemPhoto(f);return}
-  if(t.id==='scan-cam'||t.id==='scan-pick'){const f=t.files&&t.files[0];t.value='';runScan(f);return}
+  if(t.id==='scan-cam'||t.id==='scan-pick'){const f=t.files&&t.files[0];if(f)runScan(f).finally(()=>{try{t.value=''}catch{}});return}
   if(t.dataset.cc!==undefined&&S.scan){const c=S.scan.cands[+t.dataset.cc];if(c)c.on=t.checked;return}
   if(t.dataset.editqty){
     const v=t.value.trim();if(!/^\d+$/.test(v)){toast('數量請輸入整數','bad');render();return}
@@ -1882,7 +1917,7 @@ function endDrag(){
     S.tool='select';
   }
   queueSave();render();
-  if(d.k==='move'&&d.was&&!d.moved&&d.s.type==='loc'&&!pl.isCab){A.cabOpen();return}
+  if(d.k==='move'&&d.was&&!d.moved&&d.s.type==='loc'&&cabDepth(pl)<3){A.cabOpen();return}
   if(d.k==='draw')setTimeout(()=>{const i=$('#pp-loc')||$('#pp-label');if(i)i.focus()},0);
 }
 document.addEventListener('pointerup',endDrag);
@@ -1933,7 +1968,7 @@ function heatData(){
 }
 function heatCls(s){
   if(!S.heat||S.heat==='none')return '';
-  const cb=cabOfShape(s),locs=(cb?cb.shapes.map(x=>x.loc):[s.loc]).filter(Boolean);if(!locs.length)return '';
+  const cb=cabOfShape(s),locs=(cb?[...planLocSet(cb)]:[s.loc]).filter(Boolean);if(!locs.length)return '';
   const d=heatData();
   if(S.heat==='qty'){const n=locs.reduce((a,l)=>a+(d.q.get(l)||0),0);if(!n)return 'hq0';return 'hq'+Math.min(4,Math.max(1,Math.ceil(n/Math.max(1,d.mx)*4)))}
   let n=0,ok=0,st=0;locs.forEach(l=>{const e=d.v.get(l);if(e){n+=e.n;ok+=e.ok;st+=e.stale}});
@@ -1985,7 +2020,7 @@ wrapDel('delLoc',d=>'l'+d.id,async d=>{const l=S.locs.find(x=>x.id===d.id);if(l)
 wrapDel('delPlan',()=>'plandel',async()=>{
   const pl=S.plans.find(x=>x.id===S.planId);if(!pl)return;
   const docs=[{p:'plans/'+pl.id,d:noId(pl)}];
-  S.plans.filter(p=>p.isCab&&p.parent===pl.id).forEach(k=>docs.push({p:'plans/'+k.id,d:noId(k)}));
+  descCabs(pl.id).forEach(kid=>{const k=S.plans.find(x=>x.id===kid);if(k)docs.push({p:'plans/'+k.id,d:noId(k)})});
   const ph=await dget('photos/plan_'+pl.id);if(ph)docs.push({p:'photos/plan_'+pl.id,d:ph});
   await trashPut('plan','平面圖 '+(pl.name||''),docs);
 });
@@ -2201,7 +2236,8 @@ function renderXo(){
   purgeTrash();
   const up=$('#upd');if(up){const on=S.upd&&!S.updHide;up.hidden=!on;if(on&&!up.innerHTML)up.innerHTML=`<span class="grow">有新版本可以使用</span><button class="btn sm primary" data-act="reload">立即更新</button><button class="btn sm" data-act="updLater">稍後</button>`}
   const el=$('#xo');let kind='',key='',html='';
-  if(S.pin){kind='pin';key='pin';html=`<div class="panel" role="dialog"><h2 style="font-size:18px;margin:0 0 8px">需要管理者密碼</h2><input id="pin-in" type="password" inputmode="numeric" autocomplete="off" data-k="pinin" placeholder="輸入密碼" value="${esc(S.form.pinin||'')}"><p id="pin-msg" class="small st-bad" style="margin:6px 0 0"></p><div class="row" style="margin-top:12px"><button class="btn primary grow" data-act="pinGo">確定</button><button class="btn grow" data-act="pinCancel">取消</button></div><p class="small muted" style="margin:8px 0 0">通過後 10 分鐘內不用再輸入。</p></div>`}
+  if(S.exit){kind='exit';key='exit';html=`<div class="panel" role="alertdialog" aria-label="離開確認"><h2 style="font-size:18px;margin:0 0 8px">要離開倉管盤點嗎？</h2><p class="small muted" style="margin:0 0 14px">資料已自動儲存，離開不會遺失。</p><div class="row"><button class="btn primary grow big" data-act="exitCancel">留下來</button><button class="btn grow big" data-act="exitGo">離開</button></div></div>`}
+  else if(S.pin){kind='pin';key='pin';html=`<div class="panel" role="dialog"><h2 style="font-size:18px;margin:0 0 8px">需要管理者密碼</h2><input id="pin-in" type="password" inputmode="numeric" autocomplete="off" data-k="pinin" placeholder="輸入密碼" value="${esc(S.form.pinin||'')}"><p id="pin-msg" class="small st-bad" style="margin:6px 0 0"></p><div class="row" style="margin-top:12px"><button class="btn primary grow" data-act="pinGo">確定</button><button class="btn grow" data-act="pinCancel">取消</button></div><p class="small muted" style="margin:8px 0 0">通過後 10 分鐘內不用再輸入。</p></div>`}
   else if(S.bulk){kind='bulk';key='bulk'+S.bulk.from;const n=S.stock.filter(s=>s.loc===S.bulk.from).length;html=`<div class="panel" role="dialog"><h2 style="font-size:18px;margin:0 0 4px">整個儲位搬走</h2><p class="small muted" style="margin:0 0 10px">把 <b>${esc(S.bulk.from)}</b> 的 ${n} 項庫存全部移到另一個儲位。數量會加到對方原有的庫存上，並留下移庫紀錄。</p><label for="bk-to">搬到</label><input id="bk-to" type="text" data-k="bto" list="dl-bk" autocomplete="off" autocapitalize="characters" value="${esc(S.form.bto||'')}"><datalist id="dl-bk">${S.locs.filter(l=>l.code!==S.bulk.from).map(l=>`<option value="${esc(l.code)}">${esc(pathOf(l.code)||'')}</option>`).join('')}</datalist><p id="bk-msg" class="small st-bad" style="margin:6px 0 0"></p><div class="row" style="margin-top:12px"><button class="btn primary grow" data-act="bulkGo">搬移</button><button class="btn grow" data-act="bulkCancel">取消</button></div></div>`}
   else if(S.vis){kind='vis';key='vis'+(S.vis.rev||0);html=visHtml(S.vis)}
   else if(S.asm){kind='asm';key='asm'+S.asm.rev;html=asmHtml(S.asm)}
@@ -2265,7 +2301,7 @@ function asmLive(){
 Object.assign(A,{
   openAsm(){S.asm=asmNew();render()},
   asmClose(){S.asm=null;render()},
-  asmAdd(){S.asm.rows.push({pn:'',loc:'',per:'1'});S.asm.rev++;render()},
+  asmAdd(){S.asm.rows.push({pn:'',loc:'',per:'1'});S.asm.rev++;render();setTimeout(()=>{const r=[...document.querySelectorAll('#xo .asmrow')].pop();if(r){r.scrollIntoView({block:'nearest'});const i=r.querySelector('input');if(i)i.focus({preventScroll:true})}},0)},
   asmDel(d){const a=S.asm;a.rows.splice(+d.i,1);if(!a.rows.length)a.rows.push({pn:'',loc:'',per:'1'});a.rev++;render()},
   async asmGo(){
     const a=S.asm;if(!a)return;
@@ -2356,6 +2392,60 @@ function visHtml(v){
 }
 document.addEventListener('change',e=>{const t=e.target;if(t&&(t.id==='vis-cam'||t.id==='vis-pick')){const f=t.files&&t.files[0];t.value='';visRun(f)}});
 
+/* ================= 返回鍵：先關視窗／回上一層，最後才離開 ================= */
+function backStep(){
+  const c=(k,a)=>{if(S[k]){A[a]();return true}return false};
+  if(c('exit','exitCancel'))return true;
+  if(c('pin','pinCancel')||c('asm','asmClose')||c('vis','visClose')||c('qrs','qrScanClose')||c('qr','qrClose')||c('rep','repClose')||c('bulk','bulkCancel'))return true;
+  if(c('guide','closeGuide')||c('pic','closePhoto')||c('map','closeMap')||c('reply','closeReply')||c('chk','closeCheck')||c('scan','closeScan'))return true;
+  if(S.sheet){A.closeSheet();return true}
+  if(S.tab==='master'&&S.seg==='plan'){
+    if(S.fs){A.fsClose();return true}
+    if(S.plEdit){A.plEditOff();return true}
+    const pl=S.pl;if(pl&&pl.isCab){A.cabBack();return true}
+  }
+  if(S.tab!=='find'){A.tab({tab:'find'});return true}
+  if(S.form.q){S.form.q='';render();return true}
+  return false;
+}
+try{
+  /* 手機瀏覽器會略過「沒有操作過頁面就加入」的歷史紀錄，所以等第一次點擊後才加入緩衝紀錄 */
+  const coarse=window.matchMedia&&matchMedia('(pointer:coarse)').matches;
+  if(location.protocol.startsWith('http')&&(window.top===window||coarse)&&history.pushState){
+    let pushed=false;
+    const push=()=>{try{history.pushState({whs:1},'');pushed=true}catch{}};
+    const first=()=>{if(pushed)return;try{history.replaceState({whs:0},'')}catch{}push()};
+    ['pointerdown','touchstart','click','keydown'].forEach(t=>addEventListener(t,first,{capture:true,once:true,passive:true}));
+    addEventListener('popstate',()=>{
+      if(!pushed)return;
+      if(backStep()){push();return}
+      S.exit=1;render();push();
+    });
+    Object.assign(A,{
+      exitCancel(){S.exit=0;render()},
+      exitGo(){
+        S.exit=0;render();pushed=false;
+        try{const P=window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.App;if(P&&P.exitApp){P.exitApp();return}}catch{}
+        history.back();setTimeout(()=>history.back(),200);/* 先退掉緩衝紀錄，再退出本頁 */
+        /* 部分環境（App 外殼、已安裝的網頁版）無法由程式關閉：此時下一次返回就會真的離開 */
+        setTimeout(()=>{if(!document.hidden)toast('請再按一次返回鍵離開','')},700);
+      }
+    });
+  }
+}catch{}
+
+/* ---- 規格選項 ---- */
+function specOpts(){const m=new Map();S.items.forEach(i=>{const v=(i.spec||'').trim();if(v)m.set(v,(m.get(v)||0)+1)});return [...m].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(x=>x[0])}
+function specChips(k){const o=specOpts().slice(0,10);return `<datalist id="dl-spec">${specOpts().map(v=>`<option value="${esc(v)}">`).join('')}</datalist>${o.length?`<div class="chips" style="margin-top:6px">${o.map(v=>`<button type="button" class="chip ${(S.form[k]||'').trim()===v?'on':''}" data-act="pickSpec" data-k="${k}" data-v="${esc(v)}">${esc(v)}</button>`).join('')}</div>`:''}`}
+A.pickSpec=d=>{S.form[d.k]=d.v;render()};
+/* ---- 輸入法（注音）組字中不重畫畫面，避免被打斷 ---- */
+{
+  const _render=render;let comp=false,pend=false;
+  render=function(){if(comp){pend=true;return}_render()};
+  document.addEventListener('compositionstart',()=>{comp=true},true);
+  document.addEventListener('compositionend',()=>{setTimeout(()=>{comp=false;if(pend){pend=false;_render()}},0)},true);
+  document.addEventListener('focusout',e=>{if(comp&&e.target&&/^(INPUT|TEXTAREA)$/.test(e.target.tagName)){comp=false;if(pend){pend=false;setTimeout(_render,0)}}},true);
+}
 /* ---------- data ---------- */
 (async()=>{
   try{if(!localStorage.getItem('tourSeen'))S.guide={i:0}}catch{}
