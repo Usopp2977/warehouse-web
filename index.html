@@ -1992,7 +1992,7 @@ const A={
       else{const u={};if(S.sphoto)u.ph=true;if(owner&&!it.owner)u.owner=owner;if(SP.length&&!it.supplier)u.supplier=SP[0];if(note)u.note=(it.note?it.note+'\n':'')+ymd(now)+' '+note;if(Object.keys(u).length)docs.push({p:'items/'+id,d:u,m:'update'})}
       if(S.sphoto){docs.push({p:'photos/'+id,d:{d:S.sphoto}});PH.delete(id)}
       if(!locBy.has(loc))docs.push({p:'locations/'+sid(loc),d:{code:loc,zone:(it&&it.type)||f.stype||'原物料'}});
-      R=await stockPost('in',[{ops:[{pn,loc,d:qty,...LI.op,x:{verifiedAt:now,verifiedBy:who()}}],moves:[{type:'in',pn,loc,qty,at:now,lotOp:0,...(U.typed?{qin:U.typed}:{}),...((owner||supplier)?{memo:[owner?'委託：'+owner:'',supplier?'廠商：'+supplier:''].filter(Boolean).join('・')}:{})}],docs,...(it&&SP.length?{link:SP.filter((x,n)=>n||it.supplier).map(n=>({p:'items/'+id,k:'sups',n}))}:{})}],{label:`入庫 ${pn} × ${qty} → ${loc}`});
+      R=await stockPost('in',[{ops:[{pn,loc,d:qty,...LI.op,x:{verifiedAt:now,verifiedBy:who()}}],moves:[{type:'in',pn,loc,qty,at:now,lotOp:0,...(U.typed?{qin:U.typed}:{}),...((owner||supplier)?{memo:[owner?'委託：'+owner:'',supplier?'廠商：'+supplier:''].filter(Boolean).join('・')}:{})}],docs,...(it&&SP.length?{link:SP.filter((x,n)=>n||it.supplier).map(n=>({p:'items/'+id,pn,k:'sups',n}))}:{})}],{label:`入庫 ${pn} × ${qty} → ${loc}`});
     });
     if(ok){
       S.stored={pn,loc,qty,name:name||(it&&it.name)||'',at:now,owner:owner||(it&&it.owner)||'',supplier:supplier||tagSay(supsOf(it))};
@@ -2578,6 +2578,10 @@ async function pqCheck(b){
     else if(!b.known||b.known.includes(pn))throw txErr('gone',`料號 ${pn} 已經被別人從主檔刪除，所以沒有送出。要保留這筆，請先把料號 ${pn} 加回來再按「重試」；不要就按「放棄」。`);
   }
   const f=pn=>map[pn]||pn;
+  /* 供應商、客戶標籤也跟著新料號走；查不到就不貼，不影響這次異動 */
+  const lk=b.jobs.flatMap(j=>j.link||[]).filter(x=>x.pn),as={...map};
+  for(const pn of new Set(lk.map(x=>x.pn)))if(!pns.has(pn)&&!(await withTimeout(col('items').doc(sid(pn)).get(srv),T)).exists){const q=(await withTimeout(col('items').where('was','array-contains',pn).get(srv),T)).docs;if(q.length===1)as[pn]=q[0].data().pn}
+  lk.forEach(x=>{if(as[x.pn]){x.pn=as[x.pn];x.p='items/'+sid(x.pn)}});
   if(Object.keys(map).length){
     b.jobs.forEach(j=>{j.ops.forEach(o=>o.pn=f(o.pn));(j.moves||[]).forEach(m=>{if(map[m.pn])m.pn=f(m.pn)})});
     for(const k in map){b.label=String(b.label||'').split(k).join(map[k]);toast(`${k} 已改名為 ${map[k]}，暫存的異動會記到新料號`)}
@@ -4075,7 +4079,7 @@ function whyLive(){
 const cusOn=()=>!['報廢','退貨給廠商'].includes(whyCur());
 const cusHtml=()=>`<div id="x-cusw"><label for="x-cus" style="margin-top:14px">給哪個客戶（選填）</label><input id="x-cus" type="text" data-k="xcust" data-dl="dl-cus" maxlength="80" autocomplete="off" placeholder="沒有就空著" value="${esc(S.form.xcust||'')}"><div class="tags" id="x-cusc" style="margin-top:8px"></div><datalist id="dl-cus">${tagOpts('cus')}</datalist><div class="hint" id="x-cush"></div></div>`;
 function cusGet(){if(!cusOn())return {n:''};const L=tagSplit(S.form.xcust);return L.length>1?{err:'一次出庫只能選一個客戶。給好幾家的話請分開出。'}:{n:L[0]?tagName('cus',L[0]):''}}
-const cusLink=(pn,n)=>{const i=n&&itemOf(pn);return i&&!tagHas(custsOf(i),n)?{link:[{p:'items/'+i.id,k:'custs',n}]}:{}};
+const cusLink=(pn,n)=>{const i=n&&itemOf(pn);return i&&!tagHas(custsOf(i),n)?{link:[{p:'items/'+i.id,pn:i.pn,k:'custs',n}]}:{}};
 function cusLive(){
   const e=$('#x-cusw');if(!e)return;e.hidden=!cusOn();const i=itemOf(norm(S.form.xpn)),n=cusGet(),L=custsOf(i).slice(0,8),c=$('#x-cusc'),sg=JSON.stringify([L,n.n]);
   if(c.dataset.sg!==sg){c.dataset.sg=sg;c.hidden=!L.length;c.innerHTML=L.map(x=>`<button type="button" class="tag cus" data-act="pickCus" data-v="${esc(x)}" aria-pressed="${tagKey(x)===tagKey(n.n)}"${tagKey(x)===tagKey(n.n)?' style="box-shadow:0 0 0 2px currentColor"':''}>${esc(x)}</button>`).join('')}
